@@ -13,10 +13,26 @@ Confirmed:
 - Availability: between midnight and 8:30 a.m. Eastern, some methods return no data; tables locked during updates may return HTTP 409. **Refresh jobs must not run in that window and must treat 409 as retry-later.**
 - A coordinate has at most 10 dimensions (structural, not a request cap).
 
+Re-read 2026-12-05 (automated page fetch; quotes not re-checked by a person). Confirmed word for word, from the first 39,937 of 235,324 characters of the guide:
+- Limits: "Server limits of 50 requests per second with a individual IP address limit of 25 requests per second." Nothing says whether there is also a per-minute or per-day cap.
+- "Web Data Service methods are not meant to obtain large data updates, as there will be limits to the number of data points per request." The guide gives **no number** for that limit and points to a "Delta File" for large volumes.
+- Full-table CSV: `getFullTableDownloadCSV/<8-digit product id>/en` returns a link to a zip file, for example `https://www150.statcan.gc.ca/n1/tbl/csv/14100287-eng.zip`. No size, frequency or rate guidance is given for it.
+- Release timing: "Data updates will be available every business day at 8:30 am Eastern Standard Time." `getChangedCubeList/<ISO date>` lists tables changed on a day; `getChangedSeriesList` lists series changed today. The guide recommends no polling interval and links no separate release-schedule page.
+- The midnight to 8:30 a.m. Eastern window and the 409 response are as already recorded above.
+- Robots file `https://www150.statcan.gc.ca/robots.txt` sets "Crawl-delay: 2" for all agents and does not disallow `/t1/`. It does disallow `.csv` and `.xlsx` paths on the main site, which is separate from the WDS download links above.
+
+Statistics Canada Open Licence (page "Date modified: 2025-07-10", https://www.statcan.gc.ca/en/reference/licence), read 2026-12-05:
+- For information reproduced as is: "Source: Statistics Canada, name of product, reference date. Reproduced and distributed on an "as is" basis with the permission of Statistics Canada."
+- For a product that adapts or incorporates the information (so our charts and derived values such as year-over-year change): "Adapted from Statistics Canada, name of product, reference date. This does not constitute an endorsement by Statistics Canada of this product."
+- Conditions include: do not suggest StatCan endorses us or our use, reproduce the information accurately, and do not misrepresent the information or its source. StatCan's name and logos may not be used without written authorization.
+- The licence says StatCan "may modify this licence at any time". Re-read it before each publication cycle.
+- Our current CPI attribution in `catalog.py` does not use this wording. T24 fixes that.
+
 UNVERIFIED:
-- Max vectors/coordinates per request (a third-party R package says split batches over 300; not confirmed).
-- Licence and attribution text. The user guide excerpt read has none. Read the StatCan Open Licence page directly before finalising `sources.md` wording (T7).
-- About 35k characters of the user guide were not read.
+- **Per-request data-point and vector limits.** No number is published in the text read. A third-party R package says to split batches over 300; not confirmed.
+- About 155,000 characters of the user guide (characters 39,937 to 139,937 and 179,874 to 235,324 of 235,324) came back only as a model-written summary, not word for word. That span is mostly code-set tables; a person should skim it for any extra limits.
+- The table pages for 14-10-0287-01, 36-10-0434-01 and 17-10-0009-01 returned HTTP 403 to the automated fetch, so those tables' titles, frequencies and reference periods are unconfirmed. T25 to T27 confirm them through the WDS metadata.
+- Which of the two notices above applies to each output, since the licence page does not say. This is a reading of the wording; the author should confirm it in T24.
 
 Decision for the code: default throttle is far below the limit (1 request per second), prefer full-table CSV (one download per table), and schedule StatCan checks after 8:30 a.m. ET.
 
@@ -73,3 +89,36 @@ Decision for the code: keep the default throttle, back off on failure, and cache
 - T4: record the chosen series id from the live series list once, then save it as a fixture.
 - T7: read the StatCan Open Licence page before writing the final acknowledgement.
 - Chart and narrative text must say "indicate if changes were made" when values are derived (e.g. YoY %).
+
+## Bank of Canada: more series (checked 2026-12-04)
+Source: the Valet series list (16,489 series) and the `FX_RATES_DAILY` and `bond_yields_benchmark` group pages, fetched once each. Both group pages point to the same terms page as the policy rate, https://www.bankofcanada.ca/terms/. The author chose these series on 2026-12-05.
+
+| Dataset to add | Valet series | Label in the series list | Frequency |
+|---|---|---|---|
+| `boc_usd_cad` | `FXUSDCAD` | "USD/CAD" | Daily, one US dollar in Canadian dollars |
+| `boc_yield_2y` | `BD.CDN.2YR.DQ.YLD` | "Benchmark bond yield, 2-year" | Daily |
+| `boc_yield_5y` | `BD.CDN.5YR.DQ.YLD` | "Benchmark bond yield, 5-year" | Daily |
+| `boc_yield_10y` | `BD.CDN.10YR.DQ.YLD` | "Benchmark bond yield, 10-year" | Daily |
+
+- The exchange-rate group says: "All Bank of Canada exchange rates are indicative rates only, obtained from averages of aggregated price quotes from financial institutions", and is "typically published once each business day by 16:30 (ET)". Narratives and sources notes must not call these trading rates.
+- Neither group page, as read, states that the content is third-party. That is not a confirmation: the Bank's research charts do cite outside sources (for example the London Stock Exchange). **Whether these series are the Bank's own content under terms section 2.3 is UNVERIFIED.** T21 settles it before any live fetch.
+- Each request counts toward the Bank's "start slow" guidance. Six requests were made on 2026-12-04 (the two series lists were each fetched twice, because the first copies were discarded by mistake, plus the two group pages), spaced a few seconds apart. No numeric Valet limit is published.
+
+## Canada Mortgage and Housing Corporation (read 2026-12-05)
+Terms: https://www.cmhc-schl.gc.ca/about-us/terms-conditions ("Date Published: March 31, 2018"). Read by an automated page fetch; the quotes have not been re-checked by a person, and the French version was not read.
+
+Confirmed:
+- Copyright clause: "You are entitled to copy, download and print any content for your own personal use but you may not otherwise, copy, modify, rent, lease, loan, sell, redistribute, republish or reproduce, in whole or in part, any such content in any manner including electronic reproduction by "uploading" or "downloading," or create any derivative works based on such content, without CMHC's prior written consent."
+- "CMHC may revise these Terms of Use at any time." Other rules forbid disrupting the site and disguising the origin of requests.
+- The Open Government Licence – Canada (version 2.0) does not apply to CMHC's website content. It excludes "Information subject to other intellectual property rights", and no CMHC dataset on open.canada.ca was confirmed.
+- No API, bulk download, rate limit or automated-access rule was found on the pages read.
+- `https://www.cmhc-schl.gc.ca/robots.txt` disallows only PDF paths for all agents.
+
+**Consequence:** an automated program that downloads CMHC data and republishes charts of it is not covered by the personal-use permission. This is a reading of the terms, not legal advice. CLAUDE.md forbids automating CMHC before a licence review, so T28 is a written request to CMHC and T29 stays blocked until CMHC answers.
+
+UNVERIFIED:
+- The Housing Market Information Portal (`www03.cmhc-schl.gc.ca/hmip-pimh/`) could not be read: the fetch failed with a parse error. Its download options, file formats and any rules for automated access are unknown.
+- Robots rules for the `www03` host. Its robots address redirected to a non-root path and was not followed.
+- The individual data-table pages (for example "Rental Market Survey – Data Tables") were not opened, so file formats are unknown.
+- Whether CMHC has any datasets on open.canada.ca. Not searched.
+- Request limits: none stated. Absence of a stated limit does not mean automated access is allowed.

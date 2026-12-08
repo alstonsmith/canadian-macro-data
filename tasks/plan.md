@@ -1,6 +1,6 @@
 # Implementation Plan: Canadian public data explorer, slice 1
 
-Source: `SPEC.md` (approved). Task ledger: `tasks/todo.md`. Scope: StatCan CPI 18-10-0004-01 + Bank of Canada policy rate, end to end. Later phases extend this plan in place.
+Source: `SPEC.md` (approved). Task ledger: `tasks/todo.md`. Scope: StatCan CPI 18-10-0004-01 + Bank of Canada policy rate, end to end. Extended on 2026-12-05 with four more Bank of Canada series (USD/CAD, 2-, 5- and 10-year yields), three more StatCan tables, and a gated CMHC step; see Phases 2b and 6. Later phases extend this plan in place.
 
 ## Overview
 Build one thin vertical pipeline first (fetch -> store -> chart -> narrative -> number check -> approve -> export), starting with the Bank of Canada series because it is the simplest source. Then add StatCan CPI, the revision handling, the local-model narrative, the review UI and the scheduler. Each task leaves the repo working, with fixtures-only tests.
@@ -40,11 +40,18 @@ See `tasks/todo.md` for the ledger with acceptance criteria. Summary:
 - T7 Publish package export without narrative (sources.md, CSV, manifest)
 - Checkpoint B
 
+### Phase 2b: More Bank of Canada series (added 2026-12-05)
+- T21 Catalog entries and sources notes for USD/CAD and the 2-, 5- and 10-year yields (one dataset each)
+- T22 `refresh --source boc` covers every Bank dataset; `--dataset` picks one
+- T23 `export --dataset` command; all four packages build from fixtures
+- Checkpoint F
+
 ### Phase 3: StatCan CPI
 - T8 StatCan full-table CSV parser (scale factors, status flags, suppressed values)
 - T9 StatCan fetch via WDS/CSV with release-schedule check
 - T10 Revision handling: append-only, latest-vs-prior
 - T11 YoY derivation stored as labelled series
+- T24 StatCan Open Licence notices in the catalog and `sources.md` (added 2026-12-05)
 - Checkpoint C
 
 ### Phase 4: Narrative and checks
@@ -62,6 +69,14 @@ See `tasks/todo.md` for the ledger with acceptance criteria. Summary:
 - T20 README, licence, `.gitignore`, fill in CLAUDE.md commands and conventions
 - Checkpoint E: success criteria 1-9 from SPEC
 
+### Phase 6: More StatCan tables and CMHC (added 2026-12-05)
+- T25 Labour force 14-10-0287-01
+- T26 GDP by industry 36-10-0434-01 (revisions)
+- T27 Population estimates 17-10-0009-01
+- T28 CMHC permission request (docs only; the author sends it)
+- T29 CMHC ingestion, blocked until CMHC gives written permission
+- Checkpoint G
+
 ## Risks and mitigations
 | Risk | Impact | Mitigation |
 |---|---|---|
@@ -73,6 +88,10 @@ See `tasks/todo.md` for the ledger with acceptance criteria. Summary:
 | Scheduler only runs while Mac is on | Low | Catch-up on startup; documented |
 | 16GB model quality uncertain | Med | Model is config; manual smoke test in T14 |
 | New dependencies need sign-off | Low | T1 lists them and pauses for approval |
+| Exchange-rate or yield series are third-party content | Med | T21 checks the Bank's terms (section 2.3) before any live fetch; stops for the author if unclear |
+| StatCan notices do not match the licence | Med | T24 uses the licence's required wording; the author checks it against the page |
+| CMHC terms allow personal use only | High | No CMHC fetching or parsing until written permission (T28); T29 stays blocked |
+| StatCan table ids in `DATA_SOURCES.md` are unconfirmed (table pages returned 403) | Low | T25 to T27 confirm each table through the WDS metadata before building |
 
 ## Parallelization
 After T5, T6 and T8-T9 are independent. T12-T13 (checker) can run before or alongside Phase 3. Everything else is sequential.
@@ -82,3 +101,6 @@ After T5, T6 and T8-T9 are independent. T12-T13 (checker) can run before or alon
 - CPI series selection: all-items Canada only, or add a core measure (T8)
 - Where the scheduler runs (default: inside the web app, T19)
 - Whether outputs are committed on approval or by hand (default: by hand, T18)
+- Whether the exchange-rate and yield series are the Bank's own content (T21)
+- Which series to chart from each new StatCan table (T25 to T27)
+- Whether CMHC grants written permission (T28)

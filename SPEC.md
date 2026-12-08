@@ -15,7 +15,10 @@ A local, open-source Python app that fetches public Canadian government data, st
 
 ### Scope
 - **Slice 1 (this spec's build target):** StatCan CPI (table 18-10-0004-01) + Bank of Canada policy interest rate.
-- **Later phases** (same architecture, each gets a `/plan` extension; not specified in detail here): labour force 14-10-0287-01, GDP by industry 36-10-0434-01, population 17-10-0009-01; then Census Profile, IRCC, CER, Dept. of Finance; CMHC last (no official API; licence review required before any automation).
+- **Slice 1b, more Bank of Canada series (added 2026-12-05, approved by the author as new data sources):** the USD/CAD daily exchange rate (Valet series `FXUSDCAD`, value of one US dollar in Canadian dollars) and the 2-, 5- and 10-year Government of Canada benchmark bond yields (`BD.CDN.2YR.DQ.YLD`, `BD.CDN.5YR.DQ.YLD`, `BD.CDN.10YR.DQ.YLD`, daily). Series ids were confirmed against the live Valet series list on 2026-12-04. Each series is its own catalog dataset (one series per dataset, so no schema change). Other exchange-rate currencies and other Bank series are not in scope.
+- **Slice 2, more StatCan tables (added 2026-12-05):** labour force 14-10-0287-01, GDP by industry 36-10-0434-01, population 17-10-0009-01. They reuse the CPI code path. The table ids come from `DATA_SOURCES.md` and could not be confirmed from StatCan's table pages (403 response), so the first task for each confirms the table's metadata through the WDS, and the exact series to chart is agreed with the author before it is built.
+- **CMHC housing data (added 2026-12-05, gated):** CMHC's terms of use (published 2018-03-31) allow copying and downloading "for your own personal use" only and require prior written consent to republish or create derivative works. No API, bulk download or open-data licence was found. So the only CMHC work in this spec is a written request to CMHC for permission; no fetching or parsing is built until CMHC answers in writing.
+- **Later phases** (same architecture, each gets a `/plan` extension; not specified in detail here): Census Profile, IRCC, CER, Dept. of Finance.
 - **Out of scope:** health and climate data, user accounts, real-time data, predictive models, hosting or deployment, any automatic publishing.
 
 Phase 0 (capability map) skipped: slice 1 is one pipeline. Revisit if later phases diverge from the shared pipeline.
@@ -188,9 +191,12 @@ Conventions: `snake_case`, ruff defaults, `Decimal` for stored values, explicit 
 9. A fresh clone follows the README and reproduces the outputs (given Ollama installed locally).
 
 ## Open questions
-1. StatCan WDS request limits and the Bank of Canada terms of use are unconfirmed. Verify both before the first live fetch.
+1. StatCan WDS limits and the Bank of Canada terms were read on 2026-11-23 and 2026-12-05 (see `docs/sources.md`). The WDS limit is 50 requests per second for the server and 25 per second per IP; no per-request data-point number is published. Still open: the Valet endpoint documentation page, and the parts of the WDS guide that could not be read word for word.
 2. Hardware assumption (16GB+ Apple Silicon) and the default Ollama model are to be confirmed by testing.
 3. Exact rounding and derivation rules for the number checker (e.g. 2.9 vs 3%, "about a third").
 4. Whether outputs are committed on approval or manually by the author. Default: manual commit.
 5. Whether the daily scheduler needs a separate `serve` mode or runs inside the web app process. Default: inside the web app.
 6. CPI slice-1 series selection (all-items Canada only, or add a core measure).
+7. Whether the Bank's exchange-rate and bond-yield series are the Bank's own content or third-party content that needs separate permission (Bank terms, section 2.3). Settle in T21 before any live fetch.
+8. Which series to chart from each slice-2 StatCan table (14-10-0287-01, 36-10-0434-01, 17-10-0009-01). Settle with the author in T25 to T27.
+9. Whether CMHC will grant written permission for automated download and republication. Settle in T28.

@@ -48,6 +48,24 @@ One commit per task. Tick when done. Failing test first. Fixtures only, no live 
   - Depends: T6
 - [ ] **Checkpoint B:** BoC chart package exports from fixtures; review with human.
 
+## Phase 2b: More Bank of Canada series (added 2026-12-05; SPEC "Slice 1b")
+- [ ] **T21 Catalog entries and sources for four more BoC series** (M) *New data sources: approved by the author on 2026-12-05*
+  - Acceptance: catalog has `boc_usd_cad` (`FXUSDCAD`), `boc_yield_2y` (`BD.CDN.2YR.DQ.YLD`), `boc_yield_5y` (`BD.CDN.5YR.DQ.YLD`), `boc_yield_10y` (`BD.CDN.10YR.DQ.YLD`), each with units, daily frequency and attribution. `docs/sources.md` records the exact series label and description from the live Valet response and says whether each series is the Bank's own content or third-party content (Bank terms, section 2.3); if that cannot be decided, it is marked UNVERIFIED and the task stops for the author. One saved sample response per series, each from a single throttled live request.
+  - Verify: `uv run pytest tests/test_catalog.py tests/sources/test_boc.py`
+  - Files: `catalog.py`, `docs/sources.md`, `tests/fixtures/boc_*.json`, tests
+  - Depends: T7
+- [ ] **T22 Refresh any Bank of Canada dataset** (M)
+  - Acceptance: `refresh --source boc` refreshes every Bank of Canada dataset in the catalog, one request each, throttled; `--dataset <id>` refreshes just one. A response that fails to parse is quarantined for that dataset only and does not stop the others; the exit code is non-zero if any dataset failed. Re-running with identical data adds nothing.
+  - Verify: `uv run pytest tests/test_cli_refresh.py`
+  - Files: `__main__.py`, tests
+  - Depends: T21
+- [ ] **T23 Export command for every Bank of Canada dataset** (S)
+  - Acceptance: `export --dataset <id>` calls `export_package` and prints the output folder. All four new packages build from fixtures; USD/CAD units read "Canadian dollars per US dollar" and yields read "percent"; chart and alt text handle a long daily series.
+  - Verify: `uv run pytest tests/export tests/test_cli_export.py`; open one chart and check by eye.
+  - Files: `__main__.py`, `export/package.py` only if a fix is needed, tests
+  - Depends: T22
+- [ ] **Checkpoint F:** all five Bank of Canada series refresh, chart and export from fixtures; review with human.
+
 ## Phase 3: StatCan CPI
 - [ ] **T8 StatCan CSV parser** (M)
   - Acceptance: fixture parse handles scale factor, status flags, suppressed/missing values (NULL, never imputed), units; selects the agreed CPI series.
@@ -69,6 +87,11 @@ One commit per task. Tick when done. Failing test first. Fixtures only, no live 
   - Verify: `uv run pytest tests/test_derive.py`
   - Files: `derive.py`, test
   - Depends: T10
+- [ ] **T24 StatCan Open Licence notices** (S) *Added 2026-12-05 after reading the licence page (modified 2025-07-10)*
+  - Acceptance: the CPI catalog attribution and `LICENCE_STATEMENTS["statcan-open-licence"]` use the notices the licence requires. For unchanged data: "Source: Statistics Canada, <product>, <reference date>. Reproduced and distributed on an "as is" basis with the permission of Statistics Canada." For charts and derived values such as year-over-year change: "Adapted from Statistics Canada, <product>, <reference date>. This does not constitute an endorsement by Statistics Canada of this product." Exporting the CPI dataset no longer raises. The task records how the reference date is filled in, and the author checks the wording against the licence page.
+  - Verify: `uv run pytest tests/test_catalog.py tests/export`
+  - Files: `catalog.py`, `export/sources_md.py`, `docs/sources.md`, tests
+  - Depends: T7, T8
 - [ ] **Checkpoint C:** CPI and BoC both refresh, chart and export from fixtures; review with human.
 
 ## Phase 4: Narrative and checks
@@ -121,3 +144,29 @@ One commit per task. Tick when done. Failing test first. Fixtures only, no live 
   - Files: `README.md`, `LICENSE`, `CLAUDE.md`
   - Depends: T18, T19
 - [ ] **Checkpoint E:** all SPEC success criteria 1-9 verified; ready for `/review`.
+
+## Phase 6: More StatCan tables and CMHC (added 2026-12-05; SPEC "Slice 2")
+- [ ] **T25 Labour force, table 14-10-0287-01** (M)
+  - Acceptance: table title, frequency and units are confirmed through the WDS metadata and saved as a fixture (the table page itself returned 403). Candidate series are listed to the author, who picks which to chart before any code is written. Catalog entry, parse, store, chart and export work from fixtures through the CPI code path.
+  - Verify: `uv run pytest tests/sources/test_statcan.py tests/export`
+  - Files: `catalog.py`, fixture, tests, `docs/sources.md`
+  - Depends: T10, T24
+- [ ] **T26 GDP by industry, table 36-10-0434-01** (M)
+  - Acceptance: same steps as T25. A fixture with a revised value shows both versions are kept and the chart uses the latest (GDP is revised often).
+  - Verify: `uv run pytest tests/sources/test_statcan.py tests/store/test_revisions.py`
+  - Files: `catalog.py`, fixture, tests, `docs/sources.md`
+  - Depends: T10, T24
+- [ ] **T27 Population estimates, table 17-10-0009-01** (M)
+  - Acceptance: same steps as T25, for a quarterly table.
+  - Verify: `uv run pytest tests/sources/test_statcan.py tests/export`
+  - Files: `catalog.py`, fixture, tests, `docs/sources.md`
+  - Depends: T10, T24
+- [ ] **T28 CMHC permission request** (XS, docs only) *The author sends it; nothing is fetched from CMHC*
+  - Acceptance: `docs/cmhc-permission-request.md` is a draft written request asking whether a program may download Housing Market Information Portal data and republish charts of it with attribution. `docs/sources.md` quotes the terms of use that make the request necessary and records the CMHC reply once it exists. The Housing Market Information Portal's download options and rules for automated access (`www03` host) are still unread and are listed as UNVERIFIED.
+  - Verify: manual read.
+  - Files: `docs/cmhc-permission-request.md`, `docs/sources.md`
+  - Depends: none
+- [ ] **T29 CMHC ingestion** (BLOCKED until CMHC gives written permission in T28)
+  - Acceptance: not written yet. Once permission exists, `/plan` adds its acceptance criteria from the terms CMHC states. Do not start this task without that permission.
+  - Depends: T28
+- [ ] **Checkpoint G:** the three StatCan tables refresh, chart and export from fixtures; CMHC status recorded; review with human.
