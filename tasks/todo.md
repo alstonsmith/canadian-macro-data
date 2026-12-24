@@ -54,7 +54,7 @@ One commit per task. Tick when done. Failing test first. Fixtures only, no live 
   - Verify: the run passes on GitHub.
   - Files: `.github/workflows/ci.yml`
   - Depends: none
-- [ ] **T31 One observations table** (M) *Schema change approved by the author on 2026-12-24*
+- [x] **T31 One observations table** (M) *Schema change approved by the author on 2026-12-24*
   - Acceptance: the `raw_data_*` tables and their helpers are removed; `core_data_raw_extracts` gains `valid_to_fetch_id`; schema version becomes 2; a version-1 database is refused with a message saying to move it aside (no automatic migration, nothing deleted). Loading behaves as before, and fills `valid_to_fetch_id` when it supersedes a row. Tests that covered only the removed tables are removed, as the author approved with the removal.
   - Verify: `uv run pytest`
   - Files: `store/schema.py`, `store/db.py`, `store/ingest.py`, tests

@@ -15,7 +15,7 @@ from canadian_macro.catalog import Dataset, get_dataset
 from canadian_macro.sources.boc import parse_valet_series
 from canadian_macro.sources.client import FetchClient, FetchError
 from canadian_macro.sources.types import Observation, ParseError
-from canadian_macro.store.db import connect, init_db
+from canadian_macro.store.db import SchemaVersionError, connect, init_db
 from canadian_macro.store.ingest import ingest_observations, save_raw
 from canadian_macro.store.quarantine import quarantine_payload
 
@@ -54,7 +54,7 @@ def main(
 
     try:
         return refresh_boc(args.data_dir, transport=transport, sleep=sleep, now=now)
-    except (FetchError, ParseError, ValueError) as exc:
+    except (FetchError, ParseError, SchemaVersionError, ValueError) as exc:
         print(f"refresh failed: {exc}", file=sys.stderr)
         return 1
 

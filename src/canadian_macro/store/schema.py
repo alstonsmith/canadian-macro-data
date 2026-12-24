@@ -1,10 +1,9 @@
 """DDL for the SQLite store. Approved design: SPEC.md "Data model".
 
-SQLite has no schemas, so the two logical schemas are table-name prefixes:
-``core_`` (fixed tables) and ``raw_data_`` (one table per series, created on demand).
+All tables carry the ``core_`` prefix. ``core_data_raw_extracts`` is the only table of observations.
 """
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 CORE_DDL = """
 CREATE TABLE IF NOT EXISTS core_data_fetch_log (
@@ -26,7 +25,10 @@ CREATE TABLE IF NOT EXISTS core_data_raw_extracts (
     value_num  REAL,
     status     TEXT NOT NULL,
     is_current INTEGER NOT NULL DEFAULT 1 CHECK (is_current IN (0, 1)),
+    -- The fetch that replaced this row; empty while the row is current.
+    valid_to_fetch_id INTEGER REFERENCES core_data_fetch_log (id),
     UNIQUE (fetch_id, series, period),
+    CHECK ((valid_to_fetch_id IS NULL) = (is_current = 1)),
     CHECK (value IS NOT NULL OR value_num IS NULL)
 );
 
@@ -46,21 +48,5 @@ CREATE TABLE IF NOT EXISTS core_narrative (
                      CHECK (approval_state IN ('draft', 'rejected', 'approved')),
     created_at       TEXT NOT NULL,
     updated_at       TEXT NOT NULL
-);
-"""
-
-# ``{table}`` is always a name produced by ``db.series_table_name`` (``[a-z0-9_]`` only).
-SERIES_TABLE_DDL = """
-CREATE TABLE IF NOT EXISTS "{table}" (
-    id         INTEGER PRIMARY KEY,
-    extract_id INTEGER NOT NULL UNIQUE REFERENCES core_data_raw_extracts (id),
-    fetch_id   INTEGER NOT NULL REFERENCES core_data_fetch_log (id),
-    period     TEXT NOT NULL,
-    value      TEXT,
-    value_num  REAL,
-    status     TEXT NOT NULL,
-    is_current INTEGER NOT NULL DEFAULT 1 CHECK (is_current IN (0, 1)),
-    UNIQUE (fetch_id, period),
-    CHECK (value IS NOT NULL OR value_num IS NULL)
 );
 """

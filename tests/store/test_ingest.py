@@ -11,13 +11,12 @@ import pytest
 from canadian_macro.catalog import get_dataset
 from canadian_macro.sources.boc import parse_valet_series
 from canadian_macro.sources.types import Observation, Status
-from canadian_macro.store.db import connect, init_db, series_table_name
+from canadian_macro.store.db import connect, init_db
 from canadian_macro.store.ingest import ingest_observations, save_raw
 
 DATASET = get_dataset("boc_policy_rate")
 FIXTURE = Path(__file__).parent.parent / "fixtures" / "boc_policy_rate.json"
 FETCHED_AT = datetime(2026, 11, 12, 15, 0, tzinfo=UTC)
-SERIES_TABLE = series_table_name(DATASET.id, DATASET.identifier)
 
 
 @pytest.fixture
@@ -56,6 +55,11 @@ def _ingest(
 
 def _count(conn: sqlite3.Connection, table: str) -> int:
     return int(conn.execute(f'SELECT COUNT(*) FROM "{table}"').fetchone()[0])
+
+
+def _count_current(conn: sqlite3.Connection) -> int:
+    query = "SELECT COUNT(*) FROM core_data_raw_extracts WHERE is_current = 1"
+    return int(conn.execute(query).fetchone()[0])
 
 
 # --- save_raw -----------------------------------------------------------------------------
@@ -115,24 +119,6 @@ def test_ingest_records_fetch_and_extracts(conn: sqlite3.Connection, tmp_path: P
     assert rows[0]["is_current"] == 1
 
 
-def test_ingest_builds_per_series_table(conn: sqlite3.Connection, tmp_path: Path) -> None:
-    _ingest(conn, FIXTURE.read_bytes(), tmp_path / "raw")
-    assert _count(conn, SERIES_TABLE) == 3
-    row = conn.execute(
-        f'SELECT * FROM "{SERIES_TABLE}" WHERE period = ?', ("2026-11-11",)
-    ).fetchone()
-    assert (row["value"], row["value_num"], row["status"], row["is_current"]) == (
-        "2.50",
-        2.5,
-        "ok",
-        1,
-    )
-    extract = conn.execute(
-        "SELECT * FROM core_data_raw_extracts WHERE id = ?", (row["extract_id"],)
-    ).fetchone()
-    assert extract["period"] == "2026-11-11"
-
-
 def test_rerun_with_identical_data_adds_nothing(conn: sqlite3.Connection, tmp_path: Path) -> None:
     content = FIXTURE.read_bytes()
     first_id, _ = _ingest(conn, content, tmp_path / "raw")
@@ -143,7 +129,6 @@ def test_rerun_with_identical_data_adds_nothing(conn: sqlite3.Connection, tmp_pa
     assert added == 0
     assert _count(conn, "core_data_fetch_log") == 1
     assert _count(conn, "core_data_raw_extracts") == 3
-    assert _count(conn, SERIES_TABLE) == 3
 
 
 def test_revision_keeps_both_versions_and_flips_is_current(
@@ -153,15 +138,14 @@ def test_revision_keeps_both_versions_and_flips_is_current(
     _ingest(conn, FIXTURE.read_bytes(), raw_dir)
     _ingest(conn, _payload(**{"2026-11-11": "2.75"}), raw_dir, FETCHED_AT.replace(hour=16))
 
-    for table in ("core_data_raw_extracts", SERIES_TABLE):
-        rows = conn.execute(
-            f'SELECT value, is_current FROM "{table}" WHERE period = ? ORDER BY fetch_id',
-            ("2026-11-11",),
-        ).fetchall()
-        assert [(r["value"], r["is_current"]) for r in rows] == [("2.50", 0), ("2.75", 1)]
-        # exactly one current row per period
-        current = conn.execute(f'SELECT COUNT(*) FROM "{table}" WHERE is_current = 1').fetchone()
-        assert current[0] == 3
+    rows = conn.execute(
+        "SELECT value, is_current, valid_to_fetch_id FROM core_data_raw_extracts "
+        "WHERE period = '2026-11-11' ORDER BY fetch_id"
+    ).fetchall()
+    second = conn.execute("SELECT MAX(id) FROM core_data_fetch_log").fetchone()[0]
+    assert [tuple(r) for r in rows] == [("2.50", 0, second), ("2.75", 1, None)]
+    # exactly one current row per period
+    assert _count_current(conn) == 3
 
 
 def test_older_row_values_are_never_overwritten(conn: sqlite3.Connection, tmp_path: Path) -> None:

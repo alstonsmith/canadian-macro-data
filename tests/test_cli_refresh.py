@@ -165,3 +165,13 @@ def test_refresh_boc_empty_observations_is_an_error(
 def test_refresh_requires_a_known_source() -> None:
     with pytest.raises(SystemExit):
         main(["refresh", "--source", "nope"])
+
+
+def test_refresh_explains_an_old_database_without_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conn = _db(tmp_path)
+    conn.execute("PRAGMA user_version = 1")
+    conn.close()
+    assert _run(tmp_path, _transport(FIXTURE.read_bytes())) == 1
+    assert "Move the database file aside" in capsys.readouterr().err

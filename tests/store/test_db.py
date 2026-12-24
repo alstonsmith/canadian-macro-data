@@ -6,10 +6,8 @@ import pytest
 from canadian_macro.store.db import (
     SchemaVersionError,
     connect,
-    ensure_series_table,
     init_db,
     parse_value_num,
-    series_table_name,
 )
 from canadian_macro.store.schema import SCHEMA_VERSION
 
@@ -202,78 +200,35 @@ def test_parse_value_num(raw: str | None, expected: float | None) -> None:
     assert parse_value_num(raw) == expected
 
 
-# --- per-series RAW_DATA tables -----------------------------------------------------------
+# --- one observations table (schema version 2) --------------------------------------------
 
 
-def test_series_table_name_is_prefixed_and_safe() -> None:
-    name = series_table_name("boc_policy_rate", "V39079")
-    assert name.startswith("raw_data_")
-    assert name.replace("_", "").isalnum()
-    assert name == name.lower()
+def test_there_are_no_per_series_tables(conn: sqlite3.Connection) -> None:
+    assert SCHEMA_VERSION == 2
+    assert not [name for name in _tables(conn) if name.startswith("raw_data_")]
 
 
-def test_clean_names_stay_readable() -> None:
-    assert series_table_name("boc_policy_rate", "v39079") == "raw_data_boc_policy_rate__v39079"
+def test_a_version_1_database_is_refused_and_left_untouched(tmp_path: Path) -> None:
+    old = connect(tmp_path / "old.sqlite")
+    old.execute("CREATE TABLE core_data_raw_extracts (id INTEGER PRIMARY KEY)")
+    old.execute("PRAGMA user_version = 1")
+    with pytest.raises(SchemaVersionError, match="Move"):
+        init_db(old)
+    assert _tables(old) == {"core_data_raw_extracts"}
+    assert old.execute("PRAGMA user_version").fetchone()[0] == 1
 
 
-def test_name_is_deterministic() -> None:
-    assert series_table_name("a", "1.2.3") == series_table_name("a", "1.2.3")
+@pytest.mark.parametrize(
+    "change",
+    ["is_current = 0", "valid_to_fetch_id = fetch_id"],
+)
+def test_is_current_and_valid_to_must_agree(conn: sqlite3.Connection, change: str) -> None:
+    _add_extract(conn, _add_fetch(conn))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(f"UPDATE core_data_raw_extracts SET {change}")
 
 
-def test_names_that_sanitise_alike_stay_distinct() -> None:
-    names = {
-        series_table_name("cpi", "1.2.3"),
-        series_table_name("cpi", "1_2_3"),
-        series_table_name("cpi", "1.2-3"),
-        series_table_name("cpi", "V1"),
-        series_table_name("cpi", "v1"),
-    }
-    assert len(names) == 5
-
-
-def test_same_series_in_different_datasets_is_distinct() -> None:
-    assert series_table_name("a", "1.1") != series_table_name("b", "1.1")
-
-
-def test_hostile_series_name_cannot_inject_sql(conn: sqlite3.Connection) -> None:
-    before = _tables(conn)
-    hostile = 'x"; DROP TABLE core_narrative; --'
-    name = ensure_series_table(conn, "boc_policy_rate", hostile)
-    assert name.replace("_", "").isalnum()
-    assert _tables(conn) == before | {name}
-
-
-@pytest.mark.parametrize(("dataset_id", "series"), [("", "v1"), ("a", ""), ("a", "   ")])
-def test_series_name_must_not_be_empty(dataset_id: str, series: str) -> None:
-    with pytest.raises(ValueError):
-        series_table_name(dataset_id, series)
-
-
-def test_ensure_series_table_is_idempotent_and_keeps_rows(conn: sqlite3.Connection) -> None:
-    fetch_id = _add_fetch(conn)
-    extract_id = _add_extract(conn, fetch_id)
-    name = ensure_series_table(conn, "boc_policy_rate", "V39079")
-    conn.execute(
-        f'INSERT INTO "{name}" (extract_id, fetch_id, period, value, value_num, status)'
-        " VALUES (?, ?, '2026-11-01', '2.25', 2.25, 'ok')",
-        (extract_id, fetch_id),
-    )
-    assert ensure_series_table(conn, "boc_policy_rate", "V39079") == name
-    assert conn.execute(f'SELECT COUNT(*) FROM "{name}"').fetchone()[0] == 1
-
-
-def test_series_table_enforces_keys_and_flags(conn: sqlite3.Connection) -> None:
-    fetch_id = _add_fetch(conn)
-    extract_id = _add_extract(conn, fetch_id)
-    name = ensure_series_table(conn, "boc_policy_rate", "V39079")
-    insert = (
-        f'INSERT INTO "{name}" (extract_id, fetch_id, period, value, value_num, status)'
-        " VALUES (?, ?, ?, '2.25', 2.25, 'ok')"
-    )
-    conn.execute(insert, (extract_id, fetch_id, "2026-11-01"))
-    with pytest.raises(sqlite3.IntegrityError):  # duplicate (fetch, period)
-        conn.execute(insert, (extract_id, fetch_id, "2026-11-01"))
-    with pytest.raises(sqlite3.IntegrityError):  # unknown fetch
-        conn.execute(insert, (extract_id, 999, "2026-11-02"))
-    row = conn.execute(f'SELECT is_current FROM "{name}"').fetchone()
-    assert row[0] == 1
+def test_valid_to_must_be_a_real_fetch(conn: sqlite3.Connection) -> None:
+    _add_extract(conn, _add_fetch(conn))
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE core_data_raw_extracts SET is_current = 0, valid_to_fetch_id = 999")
