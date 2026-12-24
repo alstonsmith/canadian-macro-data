@@ -1,6 +1,6 @@
 # Implementation Plan: Canadian public data explorer, slice 1
 
-Source: `SPEC.md` (approved). Task ledger: `tasks/todo.md`. Scope: StatCan CPI 18-10-0004-01 + Bank of Canada policy rate, end to end. Extended on 2026-12-05 with four more Bank of Canada series (USD/CAD, 2-, 5- and 10-year yields), three more StatCan tables, and a gated CMHC step; see Phases 2b and 6. Later phases extend this plan in place.
+Source: `SPEC.md` (approved). Task ledger: `tasks/todo.md`. Scope: StatCan CPI 18-10-0004-01 + Bank of Canada policy rate, end to end. Extended on 2026-12-05 with four more Bank of Canada series (USD/CAD, 2-, 5- and 10-year yields), three more StatCan tables, and a CMHC step (revised 2026-12-24 to use Statistics Canada tables); see Phases 2b and 6. Extended on 2026-12-24 with an analytics engineering refactor (approved by the author): one observations table, change-only loading, dbt models on DuckDB and automated checks. Later phases extend this plan in place.
 
 ## Overview
 Build one thin vertical pipeline first (fetch -> store -> chart -> narrative -> number check -> approve -> export), starting with the Bank of Canada series because it is the simplest source. Then add StatCan CPI, the revision handling, the local-model narrative, the review UI and the scheduler. Each task leaves the repo working, with fixtures-only tests.
@@ -8,21 +8,46 @@ Build one thin vertical pipeline first (fetch -> store -> chart -> narrative -> 
 ## Architecture decisions
 - **Pure parsers, I/O at the edges.** `sources/*` parse into `Observation` objects with no storage, so they are testable from saved fixtures.
 - **Fetch client with a shared cache and throttle** used by every source, so rate-limit behaviour is built once.
-- **Revisions are append-only.** Each fetch inserts rows tied to a fetch id; the "current" value is a query, not an overwrite.
+- **Revisions are append-only and change-only.** A fetch inserts rows only for new or changed values and closes the rows they replace. History is captured at load time.
 - **Number checker is a standalone module** with no dependency on the model. It is tested adversarially before the model is wired in.
 - **Export gate is enforced in code, not in the UI.** The export function refuses unapproved or check-failed narratives.
 - **Ollama behind a small client interface,** so tests use a fake and the model name is config.
-- **Derived figures (YoY %) are computed by the app** and stored as labelled derivations, so the checker can match them.
+- **Derived figures (YoY %) are defined once, in dbt marts,** and the chart, export and checker read them from there.
+- **Python loads, dbt models.** Fetching, validation and loading stay in Python; staging and marts are SQL.
 
 ## Dependency graph
 ```
 scaffold -> catalog + schema -> fetch client -> BoC parser -> store -> chart -> export (no narrative)
                                          \-> StatCan parser -> store (+ revisions) -> YoY derivation
+one table -> change-only loading -> StatCan revisions -> dbt staging -> marts -> charts, export, checker
 number checker -> narrative (Ollama) -> approval gate -> export (full) -> web UI -> scheduler -> README
 ```
 
 ## Task list
 See `tasks/todo.md` for the ledger with acceptance criteria. Summary:
+
+**Order from 2026-12-24** (the phases below group tasks by topic; this is the order to work in):
+1. T37 (T28 is done)
+2. T30, T31, then T32 (author writes it) alongside T33
+3. T21, T22, T23, Checkpoints B and F
+4. T8, T9, T10, T24, Checkpoint C
+5. T34, T35, T36, Checkpoint H
+6. T12 to T16, Checkpoint D
+7. T17 to T20, Checkpoint E
+8. T25 to T27, T29, Checkpoint G
+
+### Phase 2a: Storage refactor and automated checks (added 2026-12-24)
+- T30 Automated checks on GitHub
+- T31 One observations table (schema version 2)
+- T32 Change-only loading (author writes, Claude reviews)
+- T33 A shared shape for sources
+- T37 README for the current state
+
+### Phase 3b: Modelling with dbt and DuckDB (added 2026-12-24)
+- T34 Setup and staging models
+- T35 Marts, data tests and documentation (replaces T11)
+- T36 Charts and exports read from marts
+- Checkpoint H
 
 ### Phase 0: Gates (before code)
 - T0 Resolve source terms: confirm StatCan WDS limits and Bank of Canada terms of use (read-only research, notes in `docs/`).
@@ -50,7 +75,7 @@ See `tasks/todo.md` for the ledger with acceptance criteria. Summary:
 - T8 StatCan full-table CSV parser (scale factors, status flags, suppressed values)
 - T9 StatCan fetch via WDS/CSV with release-schedule check
 - T10 Revision handling: append-only, latest-vs-prior
-- T11 YoY derivation stored as labelled series
+- T11 replaced by T35
 - T24 StatCan Open Licence notices in the catalog and `sources.md` (added 2026-12-05)
 - Checkpoint C
 
@@ -73,13 +98,15 @@ See `tasks/todo.md` for the ledger with acceptance criteria. Summary:
 - T25 Labour force 14-10-0287-01
 - T26 GDP by industry 36-10-0434-01 (revisions)
 - T27 Population estimates 17-10-0009-01
-- T28 CMHC permission request (docs only; the author sends it)
-- T29 CMHC ingestion, blocked until CMHC gives written permission
+- T28 CMHC terms review (done 2026-12-24; no request will be sent)
+- T29 CMHC housing starts from Statistics Canada open tables
 - Checkpoint G
 
 ## Risks and mitigations
 | Risk | Impact | Mitigation |
 |---|---|---|
+| A loading bug silently loses or duplicates history | High | T32 starts from failing tests, runs in one transaction, and is reviewed |
+| DuckDB cannot read the SQLite data as assumed | Med | T34 checks the official documentation and tries it before any model is written |
 | StatCan WDS limits unknown | Med | T0 before any live fetch; conservative throttle default |
 | BoC terms unread | Med | T0; attribution text finalised only after reading |
 | Local model ignores numbers or invents them | High | Blocking number checker; human gate; checker tested before model wiring |
@@ -90,11 +117,11 @@ See `tasks/todo.md` for the ledger with acceptance criteria. Summary:
 | New dependencies need sign-off | Low | T1 lists them and pauses for approval |
 | Exchange-rate or yield series are third-party content | Med | T21 checks the Bank's terms (section 2.3) before any live fetch; stops for the author if unclear |
 | StatCan notices do not match the licence | Med | T24 uses the licence's required wording; the author checks it against the page |
-| CMHC terms allow personal use only | High | No CMHC fetching or parsing until written permission (T28); T29 stays blocked |
+| CMHC website terms and data licence conflict | Med | Collect CMHC figures only from Statistics Canada open tables; never automate CMHC's own site (T29) |
 | StatCan table ids in `DATA_SOURCES.md` are unconfirmed (table pages returned 403) | Low | T25 to T27 confirm each table through the WDS metadata before building |
 
 ## Parallelization
-After T5, T6 and T8-T9 are independent. T12-T13 (checker) can run before or alongside Phase 3. Everything else is sequential.
+T33, T21 to T23 and T8 to T9 do not wait for T32. After T5, T6 and T8-T9 are independent. T12-T13 (checker) can run before or alongside Phase 3. Everything else is sequential.
 
 ## Open questions (from SPEC, to settle at the named task)
 - Rounding and derivation rules for the checker (T12)
@@ -103,4 +130,5 @@ After T5, T6 and T8-T9 are independent. T12-T13 (checker) can run before or alon
 - Whether outputs are committed on approval or by hand (default: by hand, T18)
 - Whether the exchange-rate and yield series are the Bank's own content (T21)
 - Which series to chart from each new StatCan table (T25 to T27)
-- Whether CMHC grants written permission (T28)
+- Which Statistics Canada housing table and series to chart (T29)
+- How DuckDB reads the SQLite data, and whether that needs a download at test time (T34)

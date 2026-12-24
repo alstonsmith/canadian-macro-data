@@ -116,6 +116,18 @@ Confirmed:
 
 **Consequence:** an automated program that downloads CMHC data and republishes charts of it is not covered by the personal-use permission. This is a reading of the terms, not legal advice. CLAUDE.md forbids automating CMHC before a licence review, so T28 is a written request to CMHC and T29 stays blocked until CMHC answers.
 
+### Data licence and decision (read 2026-12-24)
+The reading above covered only the website terms. CMHC also publishes a **Licence Agreement for the Use of Data** ("Date Published: May 30, 2018"): https://www.cmhc-schl.gc.ca/professionals/housing-markets-data-and-research/housing-data/cmhc-licence-agreement-use-of-data . Statistics Canada carries a copy: https://www.statcan.gc.ca/en/reference/agreement_CMHC . Read through a page-fetch tool that returns mostly paraphrase, so it has not been checked word for word.
+
+- It grants a revocable, royalty-free, non-exclusive licence to use, reproduce, publish, distribute or sell the Information and products made from it, and to sub-license those rights. Recipients must agree to the same terms.
+- Conditions: reproduce accurately; acknowledge CMHC ("Source: Canada Mortgage and Housing Corporation (CMHC), name of product or information, reference date." to start, or "Adapted from ..." for derived products); imply no endorsement; use no CMHC marks; do not link data to identify people or businesses.
+- CMHC may require use to be limited or discontinued, and may modify the agreement.
+- It does not mention automated access, AI agents or request limits. Neither it nor the website terms says which prevails.
+
+**Open data.** Some CMHC housing starts, under-construction and completion figures are Statistics Canada tables listed on open.canada.ca under the Open Government Licence - Canada, for example 34-10-0151-01 (https://open.canada.ca/data/en/dataset/ce77d11e-f70b-4203-ad99-b47e30378b19) and 34-10-0103-01 (https://open.canada.ca/data/en/dataset/0e5aeca2-9fc9-4eec-978e-dc30130d35d6). Rental and vacancy tables were not checked.
+
+**Decision (author, 2026-12-24).** The project's use cases are judged covered and no request will be sent to CMHC. Figures are collected only from the Statistics Canada tables, so nothing is fetched automatically from CMHC's sites. This replaces the "Consequence" paragraph above. It is not legal advice.
+
 UNVERIFIED:
 - The Housing Market Information Portal (`www03.cmhc-schl.gc.ca/hmip-pimh/`) could not be read: the fetch failed with a parse error. Its download options, file formats and any rules for automated access are unknown.
 - Robots rules for the `www03` host. Its robots address redirected to a non-root path and was not followed.

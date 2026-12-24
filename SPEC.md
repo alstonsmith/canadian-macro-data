@@ -6,6 +6,8 @@ Status: DRAFT for review. Source of truth once approved. Vision and research: `B
 
 A local, open-source Python app that fetches public Canadian government data, stores it locally, and produces sourced charts and short narratives. Alston reviews and approves outputs, then posts them by hand (e.g. Substack). Others can clone the repo and run the same pipeline themselves.
 
+The project is also a working example of analytics engineering: raw data is loaded unchanged, then modelled into tested and documented tables that charts, exports and the number check all read from. Each derived figure has one definition. (Added 2026-12-24.)
+
 **Users**
 - Author (Alston): runs the pipeline, reviews drafts, exports publish packages.
 - Repo downloader: installs, runs with their own local setup, regenerates data and outputs.
@@ -17,9 +19,9 @@ A local, open-source Python app that fetches public Canadian government data, st
 - **Slice 1 (this spec's build target):** StatCan CPI (table 18-10-0004-01) + Bank of Canada policy interest rate.
 - **Slice 1b, more Bank of Canada series (added 2026-12-05, approved by the author as new data sources):** the USD/CAD daily exchange rate (Valet series `FXUSDCAD`, value of one US dollar in Canadian dollars) and the 2-, 5- and 10-year Government of Canada benchmark bond yields (`BD.CDN.2YR.DQ.YLD`, `BD.CDN.5YR.DQ.YLD`, `BD.CDN.10YR.DQ.YLD`, daily). Series ids were confirmed against the live Valet series list on 2026-12-04. Each series is its own catalog dataset (one series per dataset, so no schema change). Other exchange-rate currencies and other Bank series are not in scope.
 - **Slice 2, more StatCan tables (added 2026-12-05):** labour force 14-10-0287-01, GDP by industry 36-10-0434-01, population 17-10-0009-01. They reuse the CPI code path. The table ids come from `DATA_SOURCES.md` and could not be confirmed from StatCan's table pages (403 response), so the first task for each confirms the table's metadata through the WDS, and the exact series to chart is agreed with the author before it is built.
-- **CMHC housing data (added 2026-12-05, gated):** CMHC's terms of use (published 2018-03-31) allow copying and downloading "for your own personal use" only and require prior written consent to republish or create derivative works. No API, bulk download or open-data licence was found. So the only CMHC work in this spec is a written request to CMHC for permission; no fetching or parsing is built until CMHC answers in writing.
+- **CMHC housing data (revised 2026-12-24):** CMHC's Licence Agreement for the Use of Data (published 2018-05-30) allows use, publication and sale with attribution, although its website terms (2018-03-31) limit site content to personal use and neither says which prevails. The author judged the project's use cases covered and will not write to CMHC. CMHC housing starts, under construction and completions are collected **only from the Statistics Canada open tables** that publish them, using the CPI code path. Nothing is fetched automatically from CMHC's own website or Housing Market Information Portal, because no terms found address automated access.
 - **Later phases** (same architecture, each gets a `/plan` extension; not specified in detail here): Census Profile, IRCC, CER, Dept. of Finance.
-- **Out of scope:** health and climate data, user accounts, real-time data, predictive models, hosting or deployment, any automatic publishing.
+- **Out of scope:** health and climate data, user accounts, real-time data, predictive models, hosting or deployment, any automatic publishing, workflow orchestrators (such as Dagster), containers and cloud data warehouses.
 
 Phase 0 (capability map) skipped: slice 1 is one pipeline. Revisit if later phases diverge from the shared pipeline.
 
@@ -36,7 +38,10 @@ Phase 0 (capability map) skipped: slice 1 is one pipeline. Revisit if later phas
 | Language | Python 3.12+ |
 | Web UI | FastAPI + Jinja2 templates + HTMX (local, server-rendered, no JS build) |
 | Charts | matplotlib, exporting PNG + SVG |
-| Clean storage | SQLite (stdlib `sqlite3`) |
+| Loading and revision history | SQLite (stdlib `sqlite3`) |
+| Modelling and derived figures | dbt models on DuckDB, reading the SQLite data (approved 2026-12-24) |
+| Data tests | dbt tests for the data, pytest for the Python code |
+| Automated checks | GitHub Actions: tests, lint, format, type check and (once it exists) `dbt build`, on saved sample data only |
 | Raw storage | Files on disk, unchanged, git-ignored |
 | HTTP | `httpx` with throttling, on-disk response cache, retry/backoff |
 | Scheduler | APScheduler, in-app, daily check |
@@ -62,7 +67,7 @@ Lint:      uv run ruff check . && uv run mypy src
 ```
 src/canadian_macro/
   sources/        one module per source (statcan.py, boc.py): fetch + parse, no storage logic
-  store/          SQLite schema, raw-file cache, migrations
+  store/          SQLite schema, raw-file cache, change-only loading
   catalog.py      dataset registry: id, source, identifier, units, licence, attribution text
   charts/         matplotlib chart builders (PNG + SVG), alt text generation
   narrative/      prompt building, Ollama client, number checker, checklist
@@ -72,6 +77,8 @@ src/canadian_macro/
 tests/
   fixtures/       saved sample responses (StatCan, BoC, Ollama)
   ...             mirrors src layout
+transform/        dbt project: sources, staging, marts, tests, documentation
+.github/          automated checks
 data/             git-ignored: raw/ (unchanged downloads) and canadian_macro.sqlite
 outputs/          committed publish packages: outputs/<dataset-id>/<YYYY-MM-DD>/
 docs/             decisions, source notes
@@ -79,20 +86,19 @@ SPEC.md  tasks/plan.md  tasks/todo.md  BRIEF.md  DATA_SOURCES.md  CLAUDE.md  LIC
 ```
 Engine (`src/`, `tests/`, `docs/`) and results (`outputs/`) are separate top-level trees in one repo. Downloaders regenerate `data/`.
 
-## Data model (approved 2026-11-12; further schema change needs sign-off per CLAUDE.md)
-One SQLite file. SQLite has no schemas, so the two logical schemas are table-name prefixes: `core_` and `raw_data_`.
+## Data model (approved 2026-11-12, changed with approval 2026-12-24; further schema change needs sign-off per CLAUDE.md)
+One SQLite file. SQLite has no schemas, so tables carry the `core_` name prefix.
 
 The dataset registry lives in code (`catalog.py`: id, source, source identifier such as `18-10-0004-01` or a BoC series id, title, units, scale factor, frequency, licence id, attribution text). There is no `dataset` table. `dataset_id` columns are plain text validated against the catalog in code.
 
 **CORE schema**
 - `core_data_fetch_log`: dataset id, fetched-at, raw file path, content hash, source release date.
-- `core_data_raw_extracts`: dataset id, fetch id, series/coordinate, period, `value` (TEXT, exact decimal string, nullable), `value_num` (REAL, best-effort float parse of `value`, convenience for analysis only, NULL if unparsable; the number checker and exports use `value`, never `value_num`), status flag (e.g. suppressed, estimated, revised), `is_current`.
+- `core_data_raw_extracts`: dataset id, fetch id, series/coordinate, period, `valid_to_fetch_id` (empty while the row is current), `value` (TEXT, exact decimal string, nullable), `value_num` (REAL, best-effort float parse of `value`, convenience for analysis only, NULL if unparsable; the number checker and exports use `value`, never `value_num`), status flag (e.g. suppressed, estimated, revised), `is_current`.
 - `core_narrative`: dataset id, fetch id, text, model name, prompt hash, check result, checklist result, approval state, timestamps.
 
-**RAW_DATA schema**
-- One table per series, `raw_data_<dataset>__<series>`, built by parsing `core_data_raw_extracts`. Name is derived from the dataset id and series id, sanitised to `[a-z0-9_]`, with a short hash suffix when sanitising changed the name, so distinct series never share a table. Columns: extract id, fetch id, period, `value`, `value_num`, status, `is_current`.
+**One observations table.** `core_data_raw_extracts` is the only table of observations. There are no per-series `raw_data_*` tables; per-series access comes from views and models.
 
-**Revisions and `is_current`.** Rows are append-only: a revision inserts new rows under the new fetch and earlier values are kept. `is_current = 1` marks the row from the latest fetch (highest fetch id) for each (series, period) and `0` marks superseded rows. Flipping that flag on older rows is the only update ever made to an existing row; values are never overwritten.
+**Revisions (change-only loading).** A row is inserted only when a (dataset, series, period) is new, or when its value or status differs from the current row. `fetch_id` is the download that introduced the row, and `valid_to_fetch_id` is the download that replaced it (empty while current). Closing a replaced row (setting `valid_to_fetch_id` and `is_current = 0`) is the only update ever made; values are never overwritten. Values are compared as the exact stored text, and a change to or from NULL counts as a change. A value that changes back is a new revision. A period that disappears from a later download stays current. A download whose bytes changed but whose values did not is still logged, and adds no rows. The whole load is one transaction.
 
 Missing or suppressed values are stored as NULL with a status flag. They are never filled in or interpolated.
 
@@ -104,6 +110,15 @@ Missing or suppressed values are stored as NULL with a status flag. They are nev
 - `revised`: the source flags the value as revised.
 
 **Empty values are missing, not malformed.** A value that is null, absent from an observation, or an empty or whitespace-only string (`""`, `''`) is `value=None` with status `missing`. A non-empty value that is not a valid decimal (e.g. `"abc"`) is malformed and raises `ParseError`. Malformed means the response structure or a present value can't be trusted; missing means the source reported no value.
+
+## Modelling layers
+| Layer | What it holds | Example |
+|---|---|---|
+| Source | The observations table and the download log, as loaded | one row per value per revision |
+| Staging | Typed and renamed columns, exact decimals | current rows for each series |
+| Marts | Tables ready for charts and narratives | CPI with year-over-year change |
+
+Derived figures are defined in marts and nowhere else. Charts, exports and the number check read from marts. Dataset details (units, source, licence, attribution) come from `catalog.py`, which stays the single place they are written. Revision history is captured at load time, not by dbt, because dbt only sees what is stored when it runs.
 
 ## Behaviour requirements
 
@@ -154,7 +169,8 @@ Conventions: `snake_case`, ruff defaults, `Decimal` for stored values, explicit 
 
 ## Testing strategy
 - pytest. Tests written before behaviour (CLAUDE.md).
-- Unit: parsers (including suppressed/missing values, scale factors, revisions), derivations (YoY), number extractor and matcher, attribution builder.
+- Unit: parsers (including suppressed/missing values, scale factors, revisions), change-only loading, number extractor and matcher, attribution builder.
+- Data (dbt): one current row per series and period; status is one of the five allowed values; a value is present whenever status is `ok`; derivations (YoY) checked against known inputs.
 - Integration: fetch -> store -> chart -> narrative -> check -> export, using saved fixtures and a fake Ollama client. No live services in the suite.
 - Number-check adversarial tests: invented figures, off-by-rounding, wrong units, numbers embedded in prose ("a quarter", "doubled"), and prompt-injection text inside stored metadata.
 - Chart tests: required attribution and release-date text present; SVG/PNG produced; alt text non-empty.
@@ -175,7 +191,7 @@ Conventions: `snake_case`, ruff defaults, `Decimal` for stored values, explicit 
 
 **Never**
 - Invent, estimate or present unsourced figures.
-- Scrape disallowed pages or ignore source terms; automate CMHC before licence review.
+- Scrape disallowed pages or ignore source terms; fetch automatically from CMHC's own website or portal.
 - Commit secrets. Weaken, skip or delete tests to pass a build.
 - Publish or export unapproved or check-failed text.
 
@@ -189,6 +205,8 @@ Conventions: `snake_case`, ruff defaults, `Decimal` for stored values, explicit 
 7. Export includes the AI disclosure and `sources.md`.
 8. The scheduler runs a daily check, skips unchanged StatCan tables, and catches up after downtime.
 9. A fresh clone follows the README and reproduces the outputs (given Ollama installed locally).
+10. `dbt build` passes on the saved sample data, on a laptop and in CI.
+11. A refresh that changes one existing value adds exactly one row.
 
 ## Open questions
 1. StatCan WDS limits and the Bank of Canada terms were read on 2026-11-23 and 2026-12-05 (see `docs/sources.md`). The WDS limit is 50 requests per second for the server and 25 per second per IP; no per-request data-point number is published. Still open: the Valet endpoint documentation page, and the parts of the WDS guide that could not be read word for word.
@@ -199,4 +217,4 @@ Conventions: `snake_case`, ruff defaults, `Decimal` for stored values, explicit 
 6. CPI slice-1 series selection (all-items Canada only, or add a core measure).
 7. Whether the Bank's exchange-rate and bond-yield series are the Bank's own content or third-party content that needs separate permission (Bank terms, section 2.3). Settle in T21 before any live fetch.
 8. Which series to chart from each slice-2 StatCan table (14-10-0287-01, 36-10-0434-01, 17-10-0009-01). Settle with the author in T25 to T27.
-9. Whether CMHC will grant written permission for automated download and republication. Settle in T28.
+9. Which Statistics Canada housing table and series to chart. Settle with the author in T29.
