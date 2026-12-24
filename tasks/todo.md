@@ -49,7 +49,7 @@ One commit per task. Tick when done. Failing test first. Fixtures only, no live 
 - [ ] **Checkpoint B:** BoC chart package exports from fixtures; review with human.
 
 ## Phase 2a: Storage refactor and automated checks (added 2026-12-24; see the work order in `tasks/plan.md`)
-- [ ] **T30 Automated checks on GitHub** (S)
+- [x] **T30 Automated checks on GitHub** (S)
   - Acceptance: a GitHub Actions workflow runs tests, lint, format check and strict type check on every push and pull request, installing from `uv.lock`. No live data calls and no secrets.
   - Verify: the run passes on GitHub.
   - Files: `.github/workflows/ci.yml`
