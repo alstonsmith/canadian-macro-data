@@ -172,7 +172,7 @@ def test_reverting_to_earlier_data_is_recorded_as_a_new_fetch(
     _ingest(conn, _payload(**{"2026-11-11": "2.75"}), raw_dir, FETCHED_AT.replace(hour=16))
     third_id, added = _ingest(conn, original, raw_dir, FETCHED_AT.replace(hour=17))
 
-    assert third_id is not None and added == 3
+    assert third_id is not None and added == 1  # only the reverted value is new
     assert _count(conn, "core_data_fetch_log") == 3
     current = conn.execute(
         "SELECT value FROM core_data_raw_extracts WHERE period = '2026-11-11' AND is_current = 1"
